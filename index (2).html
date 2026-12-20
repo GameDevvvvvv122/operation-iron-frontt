@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Operation: Iron Front — Prototype 0.2</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#121917;color:#edf0e8;font-family:Arial,Helvetica,sans-serif}
+canvas{display:block}#menu{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:linear-gradient(115deg,rgba(5,12,13,.97),rgba(12,24,22,.85)),radial-gradient(circle at 78% 18%,#65745a,transparent 40%)}
+.panel{width:min(760px,93vw);max-height:92vh;overflow:auto;padding:clamp(20px,4vw,34px);border:1px solid #718071;background:rgba(9,17,16,.94);box-shadow:0 24px 90px #000b}
+.kicker{font-size:11px;letter-spacing:.24em;color:#b7c99a;font-weight:800}.title{font-size:clamp(34px,7vw,64px);font-weight:950;line-height:.9;margin:14px 0 12px}.title span{color:#b4c98c}
+p{color:#bdc8be;line-height:1.55}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}button{padding:13px 17px;background:#b2c58d;border:1px solid #d0dfb4;color:#111910;font-weight:900;letter-spacing:.06em;cursor:pointer}button.alt{background:transparent;color:#edf0e8;border-color:#607064}button:disabled{opacity:.4}
+.info{font-size:12px;color:#9eada2;line-height:1.65;margin-top:18px}.tag{display:inline-block;padding:5px 8px;border:1px solid #64735f;color:#c4d2b3;font-size:10px;letter-spacing:.1em;margin:4px 4px 0 0}
+#hud{display:none;position:fixed;inset:0;z-index:2;pointer-events:none}#status,#ammo,#hint{position:absolute;background:#08100edb;border:1px solid #667467;padding:10px 13px;font-size:12px;letter-spacing:.08em}
+#status{top:15px;left:15px}#ammo{right:16px;bottom:18px;font-size:17px;font-weight:900}#hint{bottom:18px;left:50%;transform:translateX(-50%);white-space:nowrap}
+#reticle{position:absolute;left:50%;top:50%;width:13px;height:13px;transform:translate(-50%,-50%);border:1px solid #e1edce;border-radius:50%;box-shadow:0 0 8px #000}
+#toast{position:absolute;top:16%;left:50%;transform:translateX(-50%);font-weight:900;text-shadow:0 2px 10px #000}
+#complete{display:none;position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:#091512f2;border:1px solid #b4c98c;padding:24px;text-align:center;min-width:270px}
+</style>
+</head>
+<body>
+<div id="menu"><section class="panel">
+<div class="kicker">TACTICAL COMBAT SIMULATION / PROTOTYPE 0.2</div>
+<div class="title">OPERATION:<br><span>IRON FRONT</span></div>
+<p>Enter a conflict-scarred urban combat zone. This build focuses on a more detailed environment, improved procedural materials, a redesigned rifle and more readable enemy silhouettes.</p>
+<div><span class="tag">META QUEST WEBXR</span><span class="tag">STANDALONE BROWSER</span><span class="tag">DESKTOP PREVIEW</span></div>
+<div class="row"><button id="desktop">DEPLOY — DESKTOP</button><button id="vr" class="alt">ENTER VR</button></div>
+<div class="info">DESKTOP: WASD move · Mouse look · Left click fire · R reload<br>QUEST: Left thumbstick move · Right trigger fire · Point right controller to aim<br><br>Use an HTTPS-hosted URL in Meta Quest Browser for immersive VR. This is a graphics/gameplay prototype, not the full campaign.</div>
+</section></div>
+<div id="hud"><div id="status">IRON FRONT // URBAN SECTOR 01</div><div id="reticle"></div><div id="ammo">30 / 120</div><div id="hint">WASD MOVE · MOUSE AIM · CLICK FIRE · R RELOAD</div><div id="toast"></div></div>
+<div id="complete"><h2>SECTOR CLEARED</h2><p>All hostile targets eliminated.</p><button onclick="location.reload()">REDEPLOY</button></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const $=s=>document.querySelector(s),menu=$('#menu'),hud=$('#hud'),ammoUI=$('#ammo'),hint=$('#hint'),toast=$('#toast');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x929c9a);scene.fog=new THREE.FogExp2(0x929c9a,.012);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.06,190);camera.position.set(0,1.7,10);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.35));renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.13;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdce8ed,0x34382f,1.9));
+const sun=new THREE.DirectionalLight(0xffe1bd,2.5);sun.position.set(-22,35,17);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.camera.left=-42;sun.shadow.camera.right=42;sun.shadow.camera.top=42;sun.shadow.camera.bottom=-42;scene.add(sun);
+const mat=(color,rough=.85,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
+function canvasTex(base,kind='concrete'){
+ const c=document.createElement('canvas');c.width=256;c.height=256;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,256,256);
+ for(let i=0;i<2300;i++){let a=Math.random()*.17;x.fillStyle=Math.random()>.5?`rgba(255,255,255,${a})`:`rgba(0,0,0,${a})`;let s=Math.random()*(kind==='brick'?5:3)+1;x.fillRect(Math.random()*256,Math.random()*256,s,s)}
+ if(kind==='brick'){x.strokeStyle='rgba(20,18,16,.38)';x.lineWidth=2;for(let y=0;y<256;y+=32){x.beginPath();x.moveTo(0,y);x.lineTo(256,y);x.stroke();for(let xx=(y/32%2)*32;xx<256;xx+=64){x.beginPath();x.moveTo(xx,y);x.lineTo(xx,y+32);x.stroke()}}}
+ if(kind==='concrete'){for(let i=0;i<45;i++){x.strokeStyle='rgba(25,25,22,.16)';x.beginPath();let xx=Math.random()*256,yy=Math.random()*256;x.moveTo(xx,yy);x.lineTo(xx+(Math.random()-.5)*30,yy+Math.random()*45);x.stroke()}}
+ if(kind==='metal'){x.strokeStyle='rgba(0,0,0,.18)';for(let y=8;y<256;y+=18){x.beginPath();x.moveTo(0,y);x.lineTo(256,y+Math.random()*4);x.stroke()}}
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t;
+}
+const concreteTex=canvasTex('#77766d'),brickTex=canvasTex('#695e53','brick'),metalTex=canvasTex('#424b46','metal'),asphaltTex=canvasTex('#343a38','concrete'),clothTex=canvasTex('#485442');
+const concrete=new THREE.MeshStandardMaterial({map:concreteTex,roughness:.95}),brick=new THREE.MeshStandardMaterial({map:brickTex,roughness:.94}),metal=new THREE.MeshStandardMaterial({map:metalTex,roughness:.58,metalness:.48}),asphalt=new THREE.MeshStandardMaterial({map:asphaltTex,roughness:1}),cloth=new THREE.MeshStandardMaterial({map:clothTex,roughness:.95});
+const olive=mat(0x4b5841),dark=mat(0x202827,.65,.25),glass=mat(0x253b3b,.24,.55),rust=mat(0x5b4537);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(180,180),asphalt);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const colliders=[];
+function addBox(parent,x,y,z,w,h,d,material,collide=false){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);if(collide)colliders.push({x,z,w,d});return o}
+function building(x,z,w,h,d,seed=0){let g=new THREE.Group();g.position.set(x,0,z);scene.add(g);addBox(g,0,h/2,0,w,h,d,brick,true);addBox(g,0,h+.13,0,w+.3,.28,d+.3,dark);
+ for(let floor=1.8;floor<h-1;floor+=2.8)for(let xx=-w/2+1.3;xx<w/2-1;xx+=2.9){let frame=addBox(g,xx,floor,-d/2-.055,1.42,1.25,.12,dark);addBox(g,xx,floor,-d/2-.13,1.16,.95,.05,glass);if((Math.floor(xx*10)+Math.floor(floor*10)+seed)%3===0)addBox(g,xx+.5,floor,-d/2-.18,.12,.8,.05,concrete)}
+ // exposed roof edge and broken corner
+ addBox(g,-w*.3,h*.72,-d/2-.12,w*.36,.18,.22,concrete);
+ return g}
+building(-15,-15,14,11,10,1);building(15,-19,13,14,11,2);building(-19,12,12,9,13,3);building(18,13,14,12,11,4);building(0,-39,18,8,8,5);
+addBox(scene,0,.06,0,9,.12,85,asphalt); // road strip
+// road lane markings
+for(let z=-39;z<40;z+=8)addBox(scene,0,.13,z,.16,.025,3.2,mat(0xb9b49d),false);
+function wreck(x,z,rot=0){let g=new THREE.Group();scene.add(g);g.position.set(x,0,z);g.rotation.y=rot;addBox(g,0,.75,0,3.7,1.1,5.4,olive);addBox(g,0,1.75,.35,2.9,1.15,2.5,dark);addBox(g,0,2.34,.35,2.5,.08,2.1,glass);for(let xx of [-1.85,1.85])for(let zz of [-1.7,1.7]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.28,14),dark);w.rotation.z=Math.PI/2;w.position.set(xx,.5,zz);g.add(w)}addBox(g,-.7,1.35,-2.73,.7,.1,.2,rust);return g}
+wreck(-8,-4,.35);wreck(10,7,-.6);
+function rubble(x,z){let g=new THREE.Group();g.position.set(x,0,z);scene.add(g);for(let i=0;i<7;i++){let geo=new THREE.BoxGeometry(.3+Math.random()*.8,.2+Math.random()*.45,.3+Math.random()*.8);let o=new THREE.Mesh(geo,[concrete,rust,brick][i%3]);o.position.set((Math.random()-.5)*2,.15, (Math.random()-.5)*2);o.rotation.set(Math.random()*.5,Math.random()*3,Math.random()*.5);o.castShadow=true;o.receiveShadow=true;g.add(o)}}
+for(let i=0;i<34;i++){let x=(Math.random()-.5)*42,z=(Math.random()-.5)*58;if(Math.abs(x)<5&&Math.abs(z)<8)continue;rubble(x,z)}
+// damaged street barriers, utility poles and lamps
+for(let i=0;i<6;i++){let z=-27+i*10;addBox(scene,-5,.7,z,2.4,1.4,.5,concrete);addBox(scene,-5,1.45,z,.12,.08,.54,mat(0xc5a85e))}
+for(let x of [-25,25]){let pole=new THREE.Mesh(new THREE.CylinderGeometry(.09,.13,8,8),dark);pole.position.set(x,4,0);scene.add(pole);addBox(scene,x,7.9,0,1.4,.12,.12,dark)}
+// sparse damaged trees
+for(let i=0;i<20;i++){let x=(Math.random()-.5)*70,z=(Math.random()-.5)*75;if(Math.abs(x)<23&&Math.abs(z)<24)continue;let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.12,.23,2.6,7),rust);trunk.position.set(x,1.3,z);trunk.castShadow=true;scene.add(trunk);let crown=new THREE.Mesh(new THREE.IcosahedronGeometry(1.4,1),mat(0x354638));crown.position.set(x,3.1,z);crown.scale.set(1.1,1.3,.9);scene.add(crown)}
+// detailed rifle model: receiver, handguard, rail, sights, magazine, stock and grip
+function makeRifle(){let g=new THREE.Group();addBox(g,0,0,-.2,.16,.17,.72,dark);addBox(g,0,.01,-.67,.13,.13,.55,metal);let barrel=new THREE.Mesh(new THREE.CylinderGeometry(.026,.026,.8,10),metal);barrel.rotation.x=Math.PI/2;barrel.position.set(0,.015,-1.23);g.add(barrel);addBox(g,0,.11,-.34,.045,.08,.62,dark);addBox(g,0,.18,-.55,.07,.08,.16,metal);addBox(g,0,-.17,-.05,.13,.34,.2,olive);addBox(g,0,-.23,.36,.14,.16,.48,olive);addBox(g,0,-.06,.45,.18,.13,.16,dark);addBox(g,0,.12,-.15,.09,.06,.2,dark);for(let i=0;i<5;i++)addBox(g,0,-.04,-.45+i*.1,.18,.015,.018,metal);return g}
+const desktopRifle=makeRifle();desktopRifle.position.set(.28,-.25,-.55);camera.add(desktopRifle);
+const enemies=[];const enemyMats={uniform:new THREE.MeshStandardMaterial({map:clothTex,roughness:.95}),gear:mat(0x313b33),skin:mat(0x927761),boots:mat(0x242a25)};
+function soldier(x,z){let root=new THREE.Group();scene.add(root);let torso=new THREE.Mesh(new THREE.CapsuleGeometry(.31,.68,4,8),enemyMats.uniform);torso.position.y=1.25;torso.castShadow=true;root.add(torso);
+let vest=new THREE.Mesh(new THREE.BoxGeometry(.58,.55,.25),enemyMats.gear);vest.position.set(0,1.28,-.015);root.add(vest);
+for(let s of [-1,1]){let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.53,3,6),enemyMats.uniform);arm.position.set(s*.39,1.28,-.05);arm.rotation.z=s*.16;root.add(arm);let leg=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.52,3,6),enemyMats.gear);leg.position.set(s*.17,.48,0);root.add(leg);let boot=new THREE.Mesh(new THREE.BoxGeometry(.2,.16,.34),dark);boot.position.set(s*.17,.13,-.07);root.add(boot)}
+let head=new THREE.Mesh(new THREE.SphereGeometry(.2,14,10),enemyMats.skin);head.position.y=1.91;root.add(head);let helmet=new THREE.Mesh(new THREE.SphereGeometry(.245,14,8),enemyMats.gear);helmet.scale.y=.62;helmet.position.y=2.06;root.add(helmet);let pack=new THREE.Mesh(new THREE.BoxGeometry(.38,.48,.2),olive);pack.position.set(0,1.35,.22);root.add(pack);
+let rifle=new THREE.Mesh(new THREE.BoxGeometry(.08,.08,.62),dark);rifle.position.set(.16,1.15,-.42);root.add(rifle);
+root.position.set(x,0,z);enemies.push({root,hp:3,alive:true,phase:Math.random()*6,home:new THREE.Vector3(x,0,z),walk:Math.random()*6})}
+[[-6,-17],[5,-23],[-21,0],[21,-3],[0,-31],[-11,22],[13,24],[26,17],[4,30]].forEach(p=>soldier(...p));
+// light dust motes
+const dustGeo=new THREE.BufferGeometry(),dust=[];for(let i=0;i<180;i++)dust.push((Math.random()-.5)*65,Math.random()*9,(Math.random()-.5)*75);dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(dust,3));const dustPts=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xd7d1bd,size:.045,transparent:true,opacity:.38}));scene.add(dustPts);
+let ammo=30,reserve=120,kills=0,active=false,desktop=true,lastShot=0,yaw=0,pitch=0,locked=false;const keys={};const ray=new THREE.Raycaster(),clock=new THREE.Clock();
+function updateAmmo(){ammoUI.textContent=`${ammo} / ${reserve}`}
+function msg(t){toast.textContent=t;setTimeout(()=>{if(toast.textContent===t)toast.textContent=''},1600)}
+function reload(){if(ammo>=30||reserve<=0)return;let n=Math.min(30-ammo,reserve);ammo+=n;reserve-=n;updateAmmo();msg('MAGAZINE RELOADED')}
+function aimFrom(origin,dir){if(!active||ammo<=0||performance.now()-lastShot<135)return;lastShot=performance.now();ammo--;updateAmmo();let light=new THREE.PointLight(0xffb75b,3.2,4);light.position.copy(origin).addScaledVector(dir,.9);scene.add(light);setTimeout(()=>scene.remove(light),50);ray.set(origin,dir);ray.far=75;let chosen=null,dist=75;for(const e of enemies){if(!e.alive)continue;let b=new THREE.Box3().setFromObject(e.root),p=ray.ray.intersectBox(b,new THREE.Vector3());if(p){let d=origin.distanceTo(p);if(d<dist){dist=d;chosen=e}}}if(chosen){chosen.hp--;if(chosen.hp<=0){chosen.alive=false;scene.remove(chosen.root);kills++;msg('HOSTILE DOWN');if(kills===enemies.length)$('#complete').style.display='block'}}}
+function cameraRay(){let o=new THREE.Vector3();camera.getWorldPosition(o);let d=new THREE.Vector3();camera.getWorldDirection(d);return[o,d]}
+function deploy(isDesktop){active=true;desktop=isDesktop;menu.style.display='none';hud.style.display='block';camera.position.set(0,1.7,10);if(isDesktop){hint.textContent='WASD MOVE · MOUSE AIM · CLICK FIRE · R RELOAD';renderer.domElement.requestPointerLock?.()}else hint.textContent='LEFT STICK MOVE · RIGHT TRIGGER FIRE · AIM WITH RIGHT CONTROLLER'}
+$('#desktop').onclick=()=>deploy(true);
+$('#vr').onclick=async()=>{if(!navigator.xr){msg('WEBXR NOT AVAILABLE');return}try{if(!await navigator.xr.isSessionSupported('immersive-vr')){msg('IMMERSIVE VR NOT SUPPORTED');return}const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});renderer.xr.setReferenceSpaceType('local-floor');await renderer.xr.setSession(session);deploy(false);session.addEventListener('end',()=>{active=false;menu.style.display='grid';hud.style.display='none'})}catch(e){msg('VR NEEDS HTTPS / QUEST BROWSER');console.error(e)}};
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyR')reload()});document.addEventListener('keyup',e=>keys[e.code]=false);
+renderer.domElement.addEventListener('click',()=>{if(active&&desktop&&!locked)renderer.domElement.requestPointerLock?.()});
+document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);
+document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.002;pitch=Math.max(-1.15,Math.min(1.15,pitch-e.movementY*.002));camera.rotation.set(pitch,yaw,0,'YXZ')}});
+document.addEventListener('mousedown',e=>{if(e.button===0&&active&&desktop){let[o,d]=cameraRay();aimFrom(o,d)}});
+const controllers=[renderer.xr.getController(0),renderer.xr.getController(1)];controllers.forEach((c,i)=>{scene.add(c);c.addEventListener('selectstart',()=>{if(i===1){let o=new THREE.Vector3();c.getWorldPosition(o);let d=new THREE.Vector3(0,0,-1).applyQuaternion(c.quaternion);aimFrom(o,d)}})});
+const grips=[renderer.xr.getControllerGrip(0),renderer.xr.getControllerGrip(1)];grips.forEach(g=>scene.add(g));let vrWeapon=makeRifle();grips[1].add(vrWeapon);vrWeapon.position.set(0,-.035,-.13);vrWeapon.rotation.y=Math.PI;
+function tick(){let dt=Math.min(clock.getDelta(),.04);if(active){if(desktop){let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),m=new THREE.Vector3();if(keys.KeyW)m.add(f);if(keys.KeyS)m.sub(f);if(keys.KeyD)m.add(r);if(keys.KeyA)m.sub(r);if(m.lengthSq())camera.position.addScaledVector(m.normalize(),dt*5)}else{let session=renderer.xr.getSession();for(let src of session.inputSources){let gp=src.gamepad;if(!gp)continue;if(src.handedness==='left'&&gp.axes.length>=4){let x=gp.axes[2]||0,y=gp.axes[3]||0;let f=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);f.y=0;f.normalize();let r=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);r.y=0;r.normalize();camera.position.addScaledVector(f,-y*dt*2.5);camera.position.addScaledVector(r,x*dt*2.5)}if(src.handedness==='right'&&gp.buttons[0]?.pressed){let c=controllers[1],o=new THREE.Vector3();c.getWorldPosition(o);let d=new THREE.Vector3(0,0,-1).applyQuaternion(c.quaternion);aimFrom(o,d)}}}
+ for(let e of enemies){if(!e.alive)continue;e.phase+=dt;let dist=e.root.position.distanceTo(camera.position);if(dist<22){let v=camera.position.clone().sub(e.root.position);v.y=0;v.normalize();e.root.position.addScaledVector(v,dt*.48);e.root.lookAt(camera.position.x,0,camera.position.z)}else{e.root.position.x=e.home.x+Math.sin(e.phase*.28)*.8;e.root.position.z=e.home.z+Math.cos(e.phase*.28)*.8}e.root.position.y=.025*Math.sin(e.phase*3);e.root.rotation.z=.015*Math.sin(e.phase*2)}
+}dustPts.rotation.y+=dt*.012;renderer.render(scene,camera)}
+renderer.setAnimationLoop(tick);addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});updateAmmo();
+</script>
+</body></html>
